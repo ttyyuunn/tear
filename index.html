@@ -6671,7 +6671,8 @@ function msgNotify(cid,m){ // 手机式消息提醒：对方发消息且当前�
   if(!state.settings.notifyBannerOn)return;
   if(cur==='chat'&&curContact===cid)return;
   const st=state.settings;
-  const c=state.contacts.find(x=>x.id===cid)||{name:'对方'};
+  const c=state.contacts.find(x=>x.id===cid);
+  if(!c)return; // 会话对应的联系人已不存在（幽灵会话）→ 不弹横幅，避免出现「对方」这种凭空的联系人
   const gm=currentGroupMembers(cid);
   const mem=gm&&m.sender?gm.find(x=>x.id===m.sender):null;
   const ent=mem&&mem.name?mem:c;
@@ -7376,7 +7377,7 @@ function renderMail(){
   const my=state.settings.my||{};
   const peer=state.contacts[0]||{name:'对方'};
   if(!md.list.length){el.innerHTML='<div class="mail-empty">信箱空空的<br>写一封信给他吧 ✉</div>';return}
-  el.innerHTML=md.list.map(m=>{
+  el.innerHTML=md.list.map((m,i)=>{
     const who=m.dir==='me'?(my.name||'我'):peer.name;
     const lines=(m.cards||[]).map(t=>'<div class="mail-line">'+esc(t)+'</div>').join('');
     const rep=m.replied?'<div class="mail-replied">已回信 ↓</div>':'';
@@ -8224,7 +8225,8 @@ setInterval(()=>{
   if(st.activeOn&&st.activeMin>0&&Date.now()>=(state.flags.activeNext||0)){
     scheduleActive();
     const pc=botPool();
-    const cid=(curContact&&!state.contacts.find(x=>x.id===curContact&&(x.official||x.peerId))?curContact:(pc[0]&&pc[0].id));
+    const curLive=curContact&&state.contacts.some(x=>x.id===curContact&&!x.official&&!x.peerId);
+    const cid=(curLive?curContact:(pc[0]&&pc[0].id));
     if(!cid)return;
     const cp=(!callState&&st.callPct>0)?st.callPct/100:0;
     const r=Math.random();
@@ -11511,6 +11513,13 @@ $('#mono-exit').addEventListener('click',gmExit);
 (async function init(){
   await idb.open();
   load();
+  // 启动兜底：清理「幽灵会话」——联系人已不存在但 convos 里还残留的会话，
+  // 以及指向已删除联系人的 lastContact，避免弹出凭空的「对方」横幅
+  (function(){
+    const ids=new Set(state.contacts.map(c=>c.id));
+    Object.keys(state.convos||{}).forEach(k=>{if(!ids.has(k))delete state.convos[k]});
+    if(state.flags.lastContact&&!ids.has(state.flags.lastContact)){delete state.flags.lastContact;save()}
+  })();
   netBoot();
   bindSymChip();
   applyTheme();applyTypography();applyBackground();applyCallBg();applyAvatar();applyAvatarFrame();
@@ -12019,6 +12028,7 @@ $('#mono-exit').addEventListener('click',gmExit);
   window.renderCabinet=renderCabinet;
   window.renderDream=renderDream;
 })();
+
 
 /* ================== 一起吃饭 ================== */
 (function(){
