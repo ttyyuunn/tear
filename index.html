@@ -1562,13 +1562,14 @@ html[data-theme=dark] .mdash{border-color:#3e3e44}
 .sender{font-size:.7rem;color:var(--sub);margin:0 4px 3px}
 .bubble{padding:calc(8px*var(--bub-scale,1)) calc(13px*var(--bub-scale,1));border-radius:17px;border-bottom-left-radius:5px;font-size:calc(.94rem*var(--bub-scale,1));line-height:1.55;word-break:break-word;white-space:pre-wrap;position:relative;isolation:isolate;color:var(--ink);background:var(--bub-bg);backdrop-filter:blur(var(--bub-glass-blur,20px));-webkit-backdrop-filter:blur(var(--bub-glass-blur,20px));border:1px solid rgba(255,255,255,.5);box-shadow:0 4px 14px rgba(90,110,125,.13),inset 0 1px 0 rgba(255,255,255,.4)}
 .bubble::before{content:"";position:absolute;inset:0;border-radius:inherit;pointer-events:none;z-index:-1;background:linear-gradient(180deg,rgba(255,255,255,.16),rgba(255,255,255,.03));mix-blend-mode:screen}
-html[data-theme=dark] .bubble{background:var(--bub-bg);border-color:rgba(255,255,255,.12);box-shadow:0 4px 14px rgba(0,0,0,.3),inset 0 1px 0 rgba(255,255,255,.07)}
-html[data-theme=dark] .bubble::before{background:linear-gradient(180deg,rgba(255,255,255,.06),transparent)}
+:where(html[data-theme=dark]) .bubble{background:var(--bub-bg);border-color:rgba(255,255,255,.12);box-shadow:0 4px 14px rgba(0,0,0,.3),inset 0 1px 0 rgba(255,255,255,.07)}
+:where(html[data-theme=dark]) .bubble::before{background:linear-gradient(180deg,rgba(255,255,255,.06),transparent)}
 :root{--bub-bg:rgba(255,255,255,.6);--bub-glass-blur:20px}
 html[data-theme=dark]{--bub-bg:rgba(44,47,54,.58)}
 /* 气泡颜色不写在这里：唯一来源是按「我/对方」分别写的内联样式（见 applyBubbleRowLayout），杜绝串色 */
-.mrow.me .bubble{border-radius:17px;border-bottom-right-radius:5px}
-.mrow.them .bubble{border-bottom-left-radius:5px}
+/* 用 :where() 降权，默认外观完全不变，但用户输入 .bubble{} 时能正常覆盖默认规则 */
+:where(.mrow.me) .bubble{border-radius:17px;border-bottom-right-radius:5px}
+:where(.mrow.them) .bubble{border-bottom-left-radius:5px}
 /* 小角气泡：不显示三角形尖角，气泡保持圆角样式 */
 html:not([data-bshape="pill"]) .mrow .bubble::after{content:none!important}
 .quote{border-left:2.5px solid var(--sub);padding:2px 8px;margin-bottom:5px;font-size:.8rem;color:var(--sub);border-radius:2px;background:rgba(128,128,128,.08);max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
@@ -2053,7 +2054,6 @@ html[data-theme=dark] .grid-panel,html[data-theme=dark] #sheet.liquid-sheet{
 .wxpay-card .wp-goods b{font-weight:400;color:var(--ink);word-break:break-all;text-align:right}
 .wxpay-card .wp-q{font-size:.72rem;color:var(--sub);text-align:left;margin-top:8px;display:flex;justify-content:space-between}
 </style>
-<style id="custom-css"></style>
 <style>
 /* ===== 我和你 · 时钟 P1 + 黑白证件 P2 ===== */
 #screen-meyou{background:linear-gradient(180deg,#fafafa 0%,#ececee 100%)}
@@ -2208,6 +2208,8 @@ html[data-theme=dark] .my-edit.on{color:#111;background:#e8e8ec;border-color:#e8
 @keyframes devilIdcardBubbleFloat{0%,100%{transform:translateY(0)}50%{transform:translateY(-4px)}}
 @media(max-width:420px){.devilIdcard_assembly{max-width:326px}.devilIdcard_lanyardWrap{width:134px;height:94px}.devilIdcard_body{grid-template-columns:84px 1fr;gap:10px}.devilIdcard_nameCn{font-size:17.5px}.devilIdcard_orbitArea{padding:36px 12px 40px}.devilIdcard_focusBtn{width:62%}.devilIdcard_bubble{font-size:10.5px;padding:5px 10px;max-width:146px}}
 </style>
+<style id="bubble-base-css"></style>
+<style id="custom-css"></style>
 </head>
 <body>
 <div id="phone">
@@ -3358,19 +3360,40 @@ function applyTypography(){
   const family=fc&&!fc.includes('{')&&!/^https?:\/\/\S+\.css/.test(fc)&&!/^https?:\/\/\S+\.(woff2?|ttf|otf)/.test(fc)
     ?'"'+fc.replace(/"/g,'')+'","Songti SC","SimSun",serif':'"Songti SC","STSong","SimSun",serif';
   if(fc&&!fc.includes('{')){css+='html{font-family:'+family+'!important}'}
-  if(st.bubbleCss.trim()){css+='\n'+st.bubbleCss}
+  const ubc=normalizeBubbleCss(st.bubbleCss||'');
+  if(ubc.trim()){
+    // 用户 CSS 自带 ::before 尖角时，先复位默认气泡高光伪元素，避免默认 inset:0 把尖角拉成长条
+    if(/::before\b/i.test(ubc))css+='\n.bubble::before{inset:auto;background:none;mix-blend-mode:normal;border-radius:0}';
+    css+='\n'+ubc;
+  }
   $('#custom-css').textContent=css;
   applyBubbleStyle();
 }
-function applyBubbleStyle(){ // 气泡外观：形状（胶囊/小角）、大小。颜色唯一来源=按角色写的内联样式
+function normalizeBubbleCss(css){ // 兼容常见聊天气泡类名（如 bubble 2.css 的 .message-received/.message-sent），导入即生效
+  return String(css||'')
+    .replace(/\.message-received(?![\w-])/g,'.mrow.them .bubble')
+    .replace(/\.message-sent(?![\w-])/g,'.mrow.me .bubble');
+}
+function renderBubbleBaseCss(){ // 气泡颜色/圆角作为「底层样式」写在自定义 CSS 之前，同权重后写的自定义 CSS 自然覆盖（CSS 优先）
+  const el=document.getElementById('bubble-base-css');if(!el)return;
+  const st=state.settings||{},bcv=st.bubColors||{},pill=st.bubbleShape==='pill';
+  const sp=':not(:where(.tf,.ph,.mus,.gmv,.svb,.wxpay,.trb,.tqa))';
+  const meC=bubFinalColor(bcv,true),thC=bubFinalColor(bcv,false);
+  let r='';
+  r+=':where(.mrow.me) .bubble'+sp+'{background:'+meC.bg+';color:'+meC.tx+';border-radius:'+(pill?'17px':'17px 17px 5px 17px')+'}';
+  r+=':where(.mrow.them) .bubble'+sp+'{background:'+thC.bg+';color:'+thC.tx+';border-radius:'+(pill?'17px':'17px 17px 17px 5px')+'}';
+  r+=':where(.mrow.me) .bubble{margin-left:auto}';
+  r+=':where(.mrow.them) .bubble{margin-right:auto}';
+  el.textContent=r;
+}
+function applyBubbleStyle(){ // 气泡外观：形状（胶囊/小角）、大小、颜色底层。用户 CSS 写在其后，天然优先级更高
   const st=state.settings,root=document.documentElement;
   if(st.bubbleShape==='pill')root.dataset.bshape='pill';else delete root.dataset.bshape;
   root.style.setProperty('--bub-scale',st.bubScale||1);
-  // 颜色只有一处来源：paintChatBubbleColors 按「我/对方」把色写进各自气泡的内联样式。
-  // 已移除 CSS 变量层与全局 style 层——它们会与内联互相覆盖，且容易被自定义 CSS 的 .bubble 规则串色。
+  renderBubbleBaseCss();
   paintChatBubbleColors();
 }
-function paintChatBubbleColors(){ // 统一刷新聊天正文与设置预览的气泡颜色：全部委托给唯一入口
+function paintChatBubbleColors(){ // 清理旧内联样式并刷新气泡布局
   applyBubbleRowLayout(document.getElementById('chat-body'));
   applyBubbleRowLayout(document.querySelector('.css-preview'));
 }
@@ -5771,9 +5794,8 @@ function bubFinalColor(bc,me){ // 某侧气泡的最终底色/文字色：自定
     ? {bg:bc.meBg||'var(--bub-bg)',tx:bc.meTx||'var(--ink)'}
     : {bg:bc.themBg||'var(--bub-bg)',tx:bc.themTx||'var(--ink)'};
 }
-function applyBubbleRowLayout(root){ // 唯一的气泡布局+颜色入口：聊天正文与设置预览共用，按角色写死内联色
+function applyBubbleRowLayout(root){ // 气泡布局入口：颜色/圆角走底层样式表（renderBubbleBaseCss），这里只清理旧内联样式 + 写布局
   if(!root)return;
-  const st=state.settings||{},bcv=st.bubColors||{};
   root.querySelectorAll('.mrow').forEach(r=>{
     if(r.classList.contains('sys'))return;
     const me=r.classList.contains('me');
@@ -5784,30 +5806,14 @@ function applyBubbleRowLayout(root){ // 唯一的气泡布局+颜色入口：聊
     const wrap=r.querySelector('.bubble-wrap');if(wrap){wrap.style.setProperty('justify-content',me?'flex-end':'flex-start','important');wrap.style.removeProperty('align-self')}
     const bb=r.querySelector('.bubble');
     if(bb){
-      const pill=st.bubbleShape==='pill';
-      bb.style.setProperty('margin-'+(me?'left':'right'),'auto','important');
-      // 特殊卡片（转账/代付/音乐/商品/问卷/支付/占卜）用自身 CSS 背景，不套气泡颜色
-      const special=/(?:^|\s)(tf|ph|mus|gmv|svb|wxpay|trb|tqa)(?:\s|$)/.test(bb.className);
-      // 用户一旦输入了自定义 CSS，就让出圆角/背景/文字色的内联强制样式，交给用户 CSS 接管；没输入时完全按原样写内联色
-      const hasUserCSS=!!(st.bubbleCss||'').trim();
-      if(hasUserCSS){
-        bb.style.removeProperty('border-bottom-right-radius');
-        bb.style.removeProperty('border-bottom-left-radius');
-        bb.style.removeProperty('background');
-        bb.style.removeProperty('color');
-        bb.style.removeProperty('--tail');
-      }else{
-        bb.style.setProperty('border-bottom-right-radius',pill||!me?'17px':'5px','important');
-        bb.style.setProperty('border-bottom-left-radius',pill||me?'17px':'5px','important');
-        if(!special){
-          const c=bubFinalColor(bcv,me);
-          bb.style.setProperty('background',c.bg,'important');
-          bb.style.setProperty('color',c.tx,'important');
-          bb.style.setProperty('--tail',c.bg);
-        }else{
-          bb.style.removeProperty('background');bb.style.removeProperty('color');bb.style.removeProperty('--tail');
-        }
-      }
+      // 清理早期版本写死的内联气泡色/圆角/边距，避免盖住自定义 CSS 与底层样式
+      bb.style.removeProperty('background');
+      bb.style.removeProperty('color');
+      bb.style.removeProperty('border-bottom-right-radius');
+      bb.style.removeProperty('border-bottom-left-radius');
+      bb.style.removeProperty('margin-left');
+      bb.style.removeProperty('margin-right');
+      bb.style.removeProperty('--tail');
     }
     const mh=r.querySelector('.mhead');if(mh)mh.style.setProperty('flex-direction',me?'row-reverse':'row','important');
   });
